@@ -3,10 +3,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.base import clone
 from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, classification_report,
                              confusion_matrix, f1_score)
-from sklearn.model_selection import GroupKFold, cross_validate
+from sklearn.model_selection import KFold, cross_val_score
 
 LABELS = ["WALKING", "WALKING_UPSTAIRS", "WALKING_DOWNSTAIRS", "SITTING", "STANDING", "LAYING"]
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -16,14 +15,13 @@ def load_data(data_dir=DATA_DIR):
     train = pd.read_csv(Path(data_dir) / "train.csv")
     test = pd.read_csv(Path(data_dir) / "test.csv")
     cols = ["subject", "Activity"]
-    # subject sert juste pour la CV par sujet
+    # subject n'est pas une caractéristique, on le garde à part
     return (train.drop(columns=cols), train["Activity"], train["subject"],
             test.drop(columns=cols), test["Activity"])
 
 
-def evaluate(model, X_test, y_test, name="Modèle", plot=True, ax=None):
-    # model doit déjà être entraîné
-    y_pred = model.predict(X_test)
+def evaluate(y_test, y_pred, name="Modèle", plot=True, ax=None):
+    # marche avec n'importe quel modèle (sklearn ou keras), il suffit des prédictions
     report = pd.DataFrame(classification_report(y_test, y_pred, labels=LABELS,
                                                 output_dict=True, zero_division=0)).T
     per_class = report.loc[LABELS, ["precision", "recall", "f1-score", "support"]]
@@ -73,31 +71,32 @@ def top_confusions(y_true, y_pred, n=5):
     return pd.DataFrame(rows).sort_values("nb", ascending=False).head(n).reset_index(drop=True)
 
 
-def cv_scores(model, X_train, y_train, groups, n_splits=5):
-    # GroupKFold pour qu'un même sujet ne soit pas dans train et validation en même temps
-    cv = cross_validate(clone(model), X_train, y_train, groups=groups,
-                        cv=GroupKFold(n_splits=n_splits),
-                        scoring={"accuracy": "accuracy", "f1_macro": "f1_macro"}, n_jobs=-1)
-    return {
-        "cv_accuracy": cv["test_accuracy"].mean(),
-        "cv_f1_macro": cv["test_f1_macro"].mean(),
-        "cv_f1_macro_std": cv["test_f1_macro"].std(),
-        "fit_time_s": cv["fit_time"].mean(),
-    }
+def compare_models(models, X_train, y_train, X_test, y_test, cv=None, groups=None, plot=True):
+    if cv is None:
+        cv = KFold(n_splits=5, shuffle=True, random_state=42)
 
-
-def compare_models(models, X_train, y_train, groups, X_test, y_test, n_splits=5, plot=True):
-    rows, fitted, details = [], {}, {}
+    rows, cv_results, details = [], {}, {}
     for name, model in models.items():
-        cv = cv_scores(model, X_train, y_train, groups, n_splits)
-        m = clone(model).fit(X_train, y_train)
-        res = evaluate(m, X_test, y_test, name=name, plot=plot)
-        fitted[name], details[name] = m, res
-        rows.append({"modèle": name, **cv,
+        scores = cross_val_score(model, X_train, y_train, cv=cv, groups=groups,
+                                 scoring="f1_macro", n_jobs=-1)
+        cv_results[name] = scores
+
+        model.fit(X_train, y_train)
+        res = evaluate(y_test, model.predict(X_test), name=name, plot=plot)
+        details[name] = res
+        rows.append({"modèle": name, "cv_f1_macro": scores.mean(), "cv_std": scores.std(),
                      "test_accuracy": res["accuracy"], "test_f1_macro": res["f1_macro"]})
+
+    if plot:
+        plt.figure(figsize=(10, 4))
+        plt.boxplot(list(cv_results.values()), tick_labels=list(cv_results.keys()), vert=False)
+        plt.xlabel("F1 macro (validation croisée)")
+        plt.title("Comparaison des modèles")
+        plt.grid()
+
     # on trie sur la CV, pas sur le test
     table = pd.DataFrame(rows).sort_values("cv_f1_macro", ascending=False).reset_index(drop=True)
-    return table, fitted, details
+    return table, details
 
 
 def per_class_f1_table(details):
@@ -121,9 +120,10 @@ def imbalance_experiment(model, X_train, y_train, X_test, y_test, cls="LAYING", 
     print(f"{cls} dans le train : {(y_train == cls).sum()} -> {(y_red == cls).sum()}")
 
     axes = plt.subplots(1, 2, figsize=(14, 6))[1] if plot else [None, None]
-    before = evaluate(clone(model).fit(X_train, y_train), X_test, y_test,
-                      name="Train équilibré", plot=plot, ax=axes[0])
-    after = evaluate(clone(model).fit(X_red, y_red), X_test, y_test,
+    model.fit(X_train, y_train)
+    before = evaluate(y_test, model.predict(X_test), name="Train équilibré", plot=plot, ax=axes[0])
+    model.fit(X_red, y_red)
+    after = evaluate(y_test, model.predict(X_test),
                      name=f"Train déséquilibré ({int(keep_frac * 100)} % de {cls})",
                      plot=plot, ax=axes[1])
 
