@@ -1,2 +1,5 @@
 /CONTEXT_IA.md
 .venv/
+.vscode/
+.ipynb_checkpoints/
+__pycache__/

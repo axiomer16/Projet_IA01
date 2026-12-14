@@ -1,0 +1,5 @@
+modèle,cv_f1_macro,best_params
+LogisticRegression,0.9858075455899924,{'clf__C': 1.0}
+RandomForest,0.9821571349049119,"{'max_depth': None, 'max_features': 'sqrt', 'n_estimators': 100}"
+kNN,0.9808896602838209,"{'clf__n_neighbors': 3, 'clf__p': 1, 'clf__weights': 'distance'}"
+DecisionTree,0.9415396532317857,"{'criterion': 'entropy', 'max_depth': 15, 'min_samples_leaf': 5}"
