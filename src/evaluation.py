@@ -70,14 +70,13 @@ def top_confusions(y_true, y_pred, n=5):
     return pd.DataFrame(rows).sort_values("nb", ascending=False).head(n).reset_index(drop=True)
 
 
-def compare_models(models, X_train, y_train, X_test, y_test, cv=None, groups=None, plot=True):
+def compare_models(models, X_train, y_train, X_test, y_test, cv=None, plot=True):
     if cv is None:
         cv = KFold(n_splits=5, shuffle=True, random_state=42)
 
     rows, cv_results, details = [], {}, {}
     for name, model in models.items():
-        scores = cross_val_score(model, X_train, y_train, cv=cv, groups=groups,
-                                 scoring="f1_macro", n_jobs=-1)
+        scores = cross_val_score(model, X_train, y_train, cv=cv, scoring="f1_macro", n_jobs=-1)
         cv_results[name] = scores
 
         model.fit(X_train, y_train)
