@@ -1,44 +1,43 @@
-from pathlib import Path
-
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
-from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, classification_report,
-                             confusion_matrix, f1_score)
+from sklearn.metrics import (ConfusionMatrixDisplay, accuracy_score, confusion_matrix,
+                             f1_score, precision_score, recall_score)
 from sklearn.model_selection import KFold, cross_val_score
 
 LABELS = ["WALKING", "WALKING_UPSTAIRS", "WALKING_DOWNSTAIRS", "SITTING", "STANDING", "LAYING"]
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
-def load_data(data_dir=DATA_DIR):
-    train = pd.read_csv(Path(data_dir) / "train.csv")
-    test = pd.read_csv(Path(data_dir) / "test.csv")
+def load_data(data_dir="../data"):
+    train = pd.read_csv(data_dir + "/train.csv")
+    test = pd.read_csv(data_dir + "/test.csv")
     cols = ["subject", "Activity"]
     # subject n'est pas une caractéristique, on le garde à part
     return (train.drop(columns=cols), train["Activity"], train["subject"],
             test.drop(columns=cols), test["Activity"])
 
 
-def evaluate(y_test, y_pred, name="Modèle", plot=True, ax=None):
+def evaluate(y_test, y_pred, name="Modèle", plot=True, ax=None, verbose=True):
     # marche avec n'importe quel modèle (sklearn ou keras), il suffit des prédictions
-    report = pd.DataFrame(classification_report(y_test, y_pred, labels=LABELS,
-                                                output_dict=True, zero_division=0)).T
-    per_class = report.loc[LABELS, ["precision", "recall", "f1-score", "support"]]
+    per_class = pd.DataFrame({
+        "precision": precision_score(y_test, y_pred, labels=LABELS, average=None, zero_division=0),
+        "recall": recall_score(y_test, y_pred, labels=LABELS, average=None, zero_division=0),
+        "f1-score": f1_score(y_test, y_pred, labels=LABELS, average=None, zero_division=0),
+    }, index=LABELS)
 
     res = {
         "name": name,
         "accuracy": accuracy_score(y_test, y_pred),
         "f1_macro": f1_score(y_test, y_pred, average="macro"),
-        "precision_macro": report.loc["macro avg", "precision"],
-        "recall_macro": report.loc["macro avg", "recall"],
+        "precision_macro": per_class["precision"].mean(),
+        "recall_macro": per_class["recall"].mean(),
         "per_class": per_class,
         "y_pred": y_pred,
     }
 
-    print(f"=== {name} ===")
-    print(f"Accuracy : {res['accuracy']:.4f} | F1 macro : {res['f1_macro']:.4f}")
-    print(per_class.round(3).to_string())
+    if verbose:
+        print(f"=== {name} ===")
+        print(f"Accuracy : {res['accuracy']:.4f} | F1 macro : {res['f1_macro']:.4f}")
+        print(per_class.round(3))
     if plot:
         plot_confusion(y_test, y_pred, title=name, ax=ax)
     return res
@@ -105,27 +104,32 @@ def per_class_f1_table(details):
 
 def undersample_class(X, y, cls="LAYING", keep_frac=0.25, random_state=42):
     # uniquement sur le train !
-    rng = np.random.default_rng(random_state)
-    idx = np.flatnonzero(y.to_numpy() == cls)
-    n_keep = int(round(keep_frac * len(idx)))
-    drop = rng.choice(idx, size=len(idx) - n_keep, replace=False)
-    mask = np.ones(len(y), dtype=bool)
-    mask[drop] = False
-    return X[mask], y[mask]
+    train = X.copy()
+    train["Activity"] = y
+    autres = train[train["Activity"] != cls]
+    reduite = train[train["Activity"] == cls].sample(frac=keep_frac, random_state=random_state)
+    train = pd.concat([autres, reduite])
+    return train.drop(columns="Activity"), train["Activity"]
 
 
 def imbalance_experiment(model, X_train, y_train, X_test, y_test, cls="LAYING", keep_frac=0.25,
-                         random_state=42, plot=True):
+                         random_state=42, plot=True, verbose=True):
     X_red, y_red = undersample_class(X_train, y_train, cls, keep_frac, random_state)
-    print(f"{cls} dans le train : {(y_train == cls).sum()} -> {(y_red == cls).sum()}")
+    if verbose:
+        print(f"{cls} dans le train : {(y_train == cls).sum()} -> {(y_red == cls).sum()}")
 
-    axes = plt.subplots(1, 2, figsize=(14, 6))[1] if plot else [None, None]
+    if plot:
+        fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+    else:
+        axes = [None, None]
+
     model.fit(X_train, y_train)
-    before = evaluate(y_test, model.predict(X_test), name="Train équilibré", plot=plot, ax=axes[0])
+    before = evaluate(y_test, model.predict(X_test), name="Train équilibré",
+                      plot=plot, ax=axes[0], verbose=verbose)
     model.fit(X_red, y_red)
     after = evaluate(y_test, model.predict(X_test),
                      name=f"Train déséquilibré ({int(keep_frac * 100)} % de {cls})",
-                     plot=plot, ax=axes[1])
+                     plot=plot, ax=axes[1], verbose=verbose)
 
     summary = pd.DataFrame({"avant": [before["accuracy"], before["f1_macro"]],
                             "après": [after["accuracy"], after["f1_macro"]]},
