@@ -10,10 +10,9 @@ LABELS = ["WALKING", "WALKING_UPSTAIRS", "WALKING_DOWNSTAIRS", "SITTING", "STAND
 def load_data(data_dir="../data"):
     train = pd.read_csv(data_dir + "/train.csv")
     test = pd.read_csv(data_dir + "/test.csv")
+    # subject n'est pas une caractéristique
     cols = ["subject", "Activity"]
-    # subject n'est pas une caractéristique, on le garde à part
-    return (train.drop(columns=cols), train["Activity"], train["subject"],
-            test.drop(columns=cols), test["Activity"])
+    return train.drop(columns=cols), train["Activity"], test.drop(columns=cols), test["Activity"]
 
 
 def evaluate(y_test, y_pred, name="Modèle", plot=True, ax=None, verbose=True):
@@ -83,7 +82,10 @@ def compare_models(models, X_train, y_train, X_test, y_test, cv=None, plot=True)
         res = evaluate(y_test, model.predict(X_test), name=name, plot=plot)
         details[name] = res
         rows.append({"modèle": name, "cv_f1_macro": scores.mean(), "cv_std": scores.std(),
-                     "test_accuracy": res["accuracy"], "test_f1_macro": res["f1_macro"]})
+                     "test_accuracy": res["accuracy"],
+                     "test_precision_macro": res["precision_macro"],
+                     "test_recall_macro": res["recall_macro"],
+                     "test_f1_macro": res["f1_macro"]})
 
     if plot:
         plt.figure(figsize=(10, 4))
